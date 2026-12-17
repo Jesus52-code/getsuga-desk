@@ -2,10 +2,11 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { IslandBounds } from '../types/getsuga';
 
-export type TrayAction = 'expand' | 'command' | 'mute' | 'reset-pos';
+export type TrayAction = 'expand' | 'collapse' | 'command' | 'mute' | 'reset-pos';
 
 const TRAY_ACTIONS: ReadonlySet<TrayAction> = new Set<TrayAction>([
   'expand',
+  'collapse',
   'command',
   'mute',
   'reset-pos',
@@ -40,6 +41,49 @@ export async function setClickThrough(ignore: boolean): Promise<void> {
   }
   try {
     await invoke('set_click_through', { ignore });
+  } catch {
+    // Graceful no-op if window handle is transiently unavailable
+  }
+}
+
+/**
+ * Initiates native OS window dragging (`start_island_drag`) so the frameless transparent
+ * Dynamic Island window can be freely repositioned anywhere on screen.
+ */
+export async function startWindowDrag(): Promise<void> {
+  if (!isTauriEnv()) {
+    return;
+  }
+  try {
+    await invoke('start_island_drag');
+  } catch {
+    // Graceful no-op if window handle is transiently unavailable
+  }
+}
+
+/**
+ * Hides the Dynamic Island window completely with 100% zero cursor interference.
+ */
+export async function hideIslandWindow(): Promise<void> {
+  if (!isTauriEnv()) {
+    return;
+  }
+  try {
+    await invoke('hide_island_window');
+  } catch {
+    // Graceful no-op if window handle is transiently unavailable
+  }
+}
+
+/**
+ * Restores a hidden Dynamic Island window and re-evaluates dynamic hit-box click-through.
+ */
+export async function showIslandWindow(): Promise<void> {
+  if (!isTauriEnv()) {
+    return;
+  }
+  try {
+    await invoke('show_island_window');
   } catch {
     // Graceful no-op if window handle is transiently unavailable
   }
@@ -177,10 +221,10 @@ export async function onWindowBlur(handler: () => void): Promise<() => void> {
 }
 
 /**
- * Subscribes to System Tray menu actions (`expand`, `command`, `mute`, `reset-pos`).
+ * Subscribes to System Tray menu actions (`expand`, `collapse`, `command`, `mute`, `reset-pos`).
  */
 export async function onTrayAction(
-  handler: (action: 'expand' | 'command' | 'mute' | 'reset-pos') => void
+  handler: (action: TrayAction) => void
 ): Promise<() => void> {
   if (!isTauriEnv()) {
     return () => {};

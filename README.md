@@ -103,7 +103,9 @@ troko/
 
 | Atajo / Interacción | Contexto | Acción |
 | :--- | :--- | :--- |
-| **`Ctrl + Space`** (`Cmd + Space` en macOS) | Global (cualquier app) o local | Abre/cierra la **Command Palette**, expande la isla y enfoca el input inmediatamente. |
+| **`Ctrl + Space`** (`Cmd + Space` en macOS) | Global (cualquier app) o local | Muestra la ventana (si estaba oculta), abre/cierra la **Command Palette**, expande la isla y enfoca el input inmediatamente. |
+| **`Ctrl + Shift + Space`** (`Cmd + Shift + Space` en macOS) / **Botón Ocultar** | Global (cualquier app) o cabecera expandida | **Oculta o restaura** por completo la burbuja flotante (`0%` interferencia de clics mientras está oculta; las alertas críticas la restauran automáticamente). |
+| **Arrastrar burbuja / cabecera** (`>= 4px`) | Píldora colapsada o barra izquierda de cabecera expandida | **Mueve libremente** Getsuga Desk a cualquier punto del escritorio o monitores mediante arrastre nativo del SO. |
 | **`Esc`** | Isla expandida / Command Palette | Cierra la Command Palette o desancla (*unpin*) y colapsa suavemente la isla. |
 | **`1`** | Isla expandida (fuera de inputs) | Cambia a la pestaña **Enfoque (Modo Bankai)**. |
 | **`2`** | Isla expandida (fuera de inputs) | Cambia a la pestaña **Tareas Diarias**. |
@@ -113,10 +115,11 @@ troko/
 | **Clic interno / Foco en input** | Isla expandida | Activa estado **Fijado (*Pinned*)** hasta pulsar `Esc` o hacer clic fuera de la ventana. |
 
 ### Acciones desde la Bandeja del Sistema (*System Tray*)
+- **Mostrar / Ocultar Burbuja (`Ctrl+Shift+Space`):** Alterna la visibilidad de la ventana flotante (un clic izquierdo directo en el icono de bandeja también muestra y expande la isla).
 - **Expandir Isla:** Abre y fija la isla en pantalla.
 - **Command Palette (`Ctrl+Space`):** Invoca el capturador rápido de comandos.
 - **Silenciar / Activar Audio:** Alterna el estado global `isMuted` del sintetizador Web Audio API.
-- **Restablecer Posición:** Recalcula y centra la ventana en el borde superior del monitor principal.
+- **Restablecer Posición:** Muestra, recalcula y centra la ventana en el borde superior del monitor principal.
 - **Salir:** Cierra completamente Getsuga Desk.
 
 ---

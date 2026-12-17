@@ -1,7 +1,7 @@
 {
   "name": "getsuga-desk",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Dynamic Island ultraligera de productividad (Time Focus Bankai, Tareas Diarias y Recordatorios) con Tauri v2 + React 18",
   "type": "module",
   "scripts": {

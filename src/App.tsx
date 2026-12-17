@@ -9,6 +9,7 @@ import {
   onTrayAction,
   onWindowBlur,
   sendNativeNotification,
+  showIslandWindow,
 } from './utils/tauriBridge';
 
 function isEditableElement(target: EventTarget | null): boolean {
@@ -48,6 +49,7 @@ export const App: React.FC = () => {
         .syncTick(Date.now());
 
       if (focusCompleted !== null) {
+        void showIslandWindow();
         const state = useGetsugaStore.getState();
         if (!state.island.isExpanded) state.setExpanded(true);
         if (!state.island.isPinned) state.setPinned(true);
@@ -65,6 +67,7 @@ export const App: React.FC = () => {
       }
 
       if (newlyRingingReminders.length > 0) {
+        void showIslandWindow();
         const state = useGetsugaStore.getState();
         if (!state.island.isExpanded) state.setExpanded(true);
         if (!state.island.isPinned) state.setPinned(true);
@@ -87,7 +90,7 @@ export const App: React.FC = () => {
   // Atajos globales en ventana enfocada / modo navegador (Ctrl+Space, Escape, 1/2/3)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.code === 'Space') {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.code === 'Space') {
         e.preventDefault();
         useGetsugaStore.getState().toggleCommandPalette();
         return;
@@ -160,6 +163,10 @@ export const App: React.FC = () => {
             state.setCommandOpen(false);
             state.setExpanded(true);
             state.setPinned(true);
+            break;
+          case 'collapse':
+            state.setCommandOpen(false);
+            state.collapseIsland();
             break;
           case 'command':
             state.setExpanded(true);

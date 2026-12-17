@@ -6,6 +6,8 @@ import {
   ClipboardCopy,
   Database,
   Download,
+  EyeOff,
+  GripVertical,
   Terminal,
   Upload,
   Volume2,
@@ -17,7 +19,10 @@ import {
   downloadBackupJson,
   parseBackupJson,
 } from '../../utils/exportData';
+import { hideIslandWindow, startWindowDrag } from '../../utils/tauriBridge';
 import { HollowBankaiEmblem, ReiatsuStreakIcon, ShinigamiEmblem } from './GetsugaIcons';
+
+const HEADER_DRAG_THRESHOLD_PX = 4;
 
 export interface IslandHeaderProps {
   onPlaySound?: (sound: 'slash' | 'bankaiStart' | 'click') => void;
@@ -65,7 +70,7 @@ const ReiatsuPercentPill: React.FC = React.memo(() => {
           ? `Progreso Bankai: ${percent}%`
           : `Reiatsu diario (tareas completadas): ${percent}%`
       }
-      className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-medium text-[#F8FAFC] tabular-nums ${
+      className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-medium text-[#F8FAFC] tabular-nums ${
         isBankai
           ? 'border-[#E11D48]/45 bg-[#E11D48]/[0.12]'
           : 'border-[#00D2FF]/40 bg-[#00D2FF]/10'
@@ -105,6 +110,7 @@ export const IslandHeader: React.FC<IslandHeaderProps> = React.memo(({ onPlaySou
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const feedbackTimerRef = useRef<number | null>(null);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
 
   const shortDate = useMemo(() => formatSpanishShortDate(dateStr), [dateStr]);
   const isBankai = auraMode === 'bankai';
@@ -122,6 +128,8 @@ export const IslandHeader: React.FC<IslandHeaderProps> = React.memo(({ onPlaySou
 
   useEffect(() => {
     return () => {
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
       if (feedbackTimerRef.current !== null) {
         window.clearTimeout(feedbackTimerRef.current);
       }
@@ -178,6 +186,54 @@ export const IslandHeader: React.FC<IslandHeaderProps> = React.memo(({ onPlaySou
     fileInputRef.current?.click();
   }, [onPlaySound]);
 
+  const handleHeaderDragPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    if (
+      e.target instanceof Element &&
+      e.target.closest('button, input, a, [role="menuitem"]')
+    ) {
+      return;
+    }
+
+    dragCleanupRef.current?.();
+    const startX = e.clientX;
+    const startY = e.clientY;
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+      if (dragCleanupRef.current === cleanup) {
+        dragCleanupRef.current = null;
+      }
+    };
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      const dist = Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY);
+      if (dist >= HEADER_DRAG_THRESHOLD_PX) {
+        cleanup();
+        setIsMenuOpen(false);
+        void startWindowDrag();
+      }
+    };
+
+    const onPointerUp = () => {
+      cleanup();
+    };
+
+    dragCleanupRef.current = cleanup;
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+  }, []);
+
+  const handleHideIsland = useCallback(() => {
+    onPlaySound?.('click');
+    setIsMenuOpen(false);
+    collapseIsland();
+    void hideIslandWindow();
+  }, [collapseIsland, onPlaySound]);
+
   const handleFileChange = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
@@ -208,9 +264,18 @@ export const IslandHeader: React.FC<IslandHeaderProps> = React.memo(({ onPlaySou
 
   return (
     <header className="relative flex flex-col gap-1.5">
-      <div className="flex items-center justify-between gap-2">
-        {/* Left: Emblem + Spanish Short Date + Reiatsu % + Streak */}
-        <div className="flex min-w-0 items-center gap-2">
+      <div className="flex items-center justify-between gap-1.5">
+        {/* Left: Drag Grip + Emblem + Spanish Short Date + Reiatsu % + Streak */}
+        <div
+          onPointerDown={handleHeaderDragPointerDown}
+          title="Arrastra para mover Getsuga Desk"
+          className="flex min-w-0 flex-1 cursor-grab select-none items-center gap-1.5 active:cursor-grabbing"
+        >
+          <GripVertical
+            className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]/60 transition-colors hover:text-[#94A3B8]"
+            aria-hidden="true"
+          />
+
           <span
             className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-white/[0.08] bg-white/[0.03]"
             aria-hidden="true"
@@ -222,7 +287,7 @@ export const IslandHeader: React.FC<IslandHeaderProps> = React.memo(({ onPlaySou
             )}
           </span>
 
-          <span className="truncate text-xs font-semibold tracking-tight text-[#F8FAFC] tabular-nums">
+          <span className="min-w-0 truncate text-xs font-semibold tracking-tight text-[#F8FAFC] tabular-nums">
             {shortDate}
           </span>
 
@@ -246,7 +311,7 @@ export const IslandHeader: React.FC<IslandHeaderProps> = React.memo(({ onPlaySou
           </span>
         </div>
 
-        {/* Right: Command Palette, Mute, Data Menu, Collapse (all >= 32x32px) */}
+        {/* Right: Command Palette, Mute, Data Menu, Hide, Collapse (all >= 32x32px) */}
         <div ref={menuContainerRef} className="relative flex shrink-0 items-center gap-1">
           <button
             type="button"
@@ -303,6 +368,17 @@ export const IslandHeader: React.FC<IslandHeaderProps> = React.memo(({ onPlaySou
             }`}
           >
             <Database className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            data-no-autopin="true"
+            onClick={handleHideIsland}
+            aria-label="Ocultar burbuja (Ctrl+Shift+Space o icono de bandeja para mostrar)"
+            title="Ocultar burbuja (Ctrl+Shift+Space)"
+            className="flex min-h-[32px] min-w-[32px] items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.03] text-[#94A3B8] transition-colors hover:border-white/20 hover:text-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D2FF]/70"
+          >
+            <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
 
           <button

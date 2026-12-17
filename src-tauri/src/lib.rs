@@ -41,6 +41,7 @@ impl Default for IslandBounds {
 pub struct IslandHitState {
     pub bounds: IslandBounds,
     pub force_interactive: bool,
+    pub is_hidden: bool,
     pub last_ignore: Option<bool>,
 }
 
@@ -49,6 +50,7 @@ impl Default for IslandHitState {
         Self {
             bounds: IslandBounds::default(),
             force_interactive: false,
+            is_hidden: false,
             last_ignore: None,
         }
     }
@@ -86,10 +88,26 @@ pub fn position_window_top_center(window: &WebviewWindow) {
 /// (or `force_interactive` is active) and updates `set_ignore_cursor_events` only on transitions.
 /// Lock scope never overlaps `window.*` calls to prevent Win32 message-thread deadlocks.
 fn evaluate_and_apply_click_through(window: &WebviewWindow, hit_state: &SharedHitState) {
-    let (bounds, force_interactive, last_ignore) = match hit_state.lock() {
-        Ok(guard) => (guard.bounds, guard.force_interactive, guard.last_ignore),
+    let (bounds, force_interactive, is_hidden, last_ignore) = match hit_state.lock() {
+        Ok(guard) => (
+            guard.bounds,
+            guard.force_interactive,
+            guard.is_hidden,
+            guard.last_ignore,
+        ),
         Err(_) => return,
     };
+
+    if is_hidden {
+        if last_ignore != Some(true) && window.set_ignore_cursor_events(true).is_ok() {
+            if let Ok(mut guard) = hit_state.lock() {
+                if guard.is_hidden {
+                    guard.last_ignore = Some(true);
+                }
+            }
+        }
+        return;
+    }
 
     let should_ignore = if force_interactive {
         false
@@ -118,7 +136,7 @@ fn evaluate_and_apply_click_through(window: &WebviewWindow, hit_state: &SharedHi
     if last_ignore != Some(should_ignore) && window.set_ignore_cursor_events(should_ignore).is_ok()
     {
         if let Ok(mut guard) = hit_state.lock() {
-            if guard.force_interactive && should_ignore {
+            if guard.is_hidden || (guard.force_interactive && should_ignore) {
                 return;
             }
             guard.last_ignore = Some(should_ignore);
@@ -135,10 +153,11 @@ fn spawn_click_through_poller(window: WebviewWindow, hit_state: SharedHitState) 
     });
 }
 
-/// Helper to make the `main` window immediately interactive and focused for tray/shortcut triggers.
+/// Helper to make the `main` window immediately visible, interactive and focused for tray/shortcut triggers.
 fn activate_interactive_window(app: &AppHandle) {
     if let Some(hit_state) = app.try_state::<SharedHitState>() {
         if let Ok(mut guard) = hit_state.lock() {
+            guard.is_hidden = false;
             guard.force_interactive = true;
             guard.last_ignore = Some(false);
         }
@@ -150,6 +169,40 @@ fn activate_interactive_window(app: &AppHandle) {
     }
 }
 
+/// Toggles the `main` Dynamic Island window between hidden (zero cursor interference) and visible.
+fn toggle_window_visibility(app_handle: &AppHandle) {
+    let Some(window) = app_handle.get_webview_window("main") else {
+        return;
+    };
+    let Some(hit_state) = app_handle.try_state::<SharedHitState>() else {
+        return;
+    };
+
+    let currently_hidden = {
+        let state_hidden = hit_state.lock().map(|g| g.is_hidden).unwrap_or(false);
+        state_hidden || !window.is_visible().unwrap_or(true)
+    };
+
+    if currently_hidden {
+        if let Ok(mut guard) = hit_state.lock() {
+            guard.is_hidden = false;
+            guard.last_ignore = None;
+        }
+        let _ = window.show();
+        evaluate_and_apply_click_through(&window, hit_state.inner());
+    } else {
+        if let Ok(mut guard) = hit_state.lock() {
+            guard.is_hidden = true;
+            guard.force_interactive = false;
+            guard.last_ignore = Some(true);
+        }
+        let _ = window.set_ignore_cursor_events(true);
+        let _ = window.hide();
+        let _ = app_handle.emit("getsuga://tray-action", "collapse");
+        let _ = app_handle.emit("getsuga://window-blur", ());
+    }
+}
+
 fn setup_global_shortcut(app: &tauri::App) -> tauri::Result<()> {
     #[cfg(target_os = "macos")]
     let modifier = Modifiers::SUPER;
@@ -157,15 +210,19 @@ fn setup_global_shortcut(app: &tauri::App) -> tauri::Result<()> {
     let modifier = Modifiers::CONTROL;
 
     let toggle_shortcut = Shortcut::new(Some(modifier), Code::Space);
+    let visibility_shortcut = Shortcut::new(Some(modifier | Modifiers::SHIFT), Code::Space);
 
     app.handle().plugin(
         tauri_plugin_global_shortcut::Builder::new()
             .with_handler(move |app_handle, shortcut, event| {
+                if event.state != ShortcutState::Pressed {
+                    return;
+                }
                 if shortcut == &toggle_shortcut {
-                    if event.state == ShortcutState::Pressed {
-                        activate_interactive_window(app_handle);
-                        let _ = app_handle.emit("getsuga://toggle-command", ());
-                    }
+                    activate_interactive_window(app_handle);
+                    let _ = app_handle.emit("getsuga://toggle-command", ());
+                } else if shortcut == &visibility_shortcut {
+                    toggle_window_visibility(app_handle);
                 }
             })
             .build(),
@@ -177,10 +234,23 @@ fn setup_global_shortcut(app: &tauri::App) -> tauri::Result<()> {
         );
     }
 
+    if let Err(err) = app.global_shortcut().register(visibility_shortcut) {
+        eprintln!(
+            "[getsuga-desk] Warning: failed to register CommandOrControl+Shift+Space global shortcut: {err}"
+        );
+    }
+
     Ok(())
 }
 
 fn setup_system_tray(app: &tauri::App) -> tauri::Result<()> {
+    let toggle_visibility_item = MenuItem::with_id(
+        app,
+        "toggle-visibility",
+        "Mostrar / Ocultar Burbuja (Ctrl+Shift+Space)",
+        true,
+        None::<&str>,
+    )?;
     let expand_item = MenuItem::with_id(app, "expand", "Expandir Isla", true, None::<&str>)?;
     let command_item = MenuItem::with_id(
         app,
@@ -201,6 +271,8 @@ fn setup_system_tray(app: &tauri::App) -> tauri::Result<()> {
     let quit_item = MenuItem::with_id(app, "quit", "Salir", true, None::<&str>)?;
 
     let menu = MenuBuilder::new(app)
+        .item(&toggle_visibility_item)
+        .separator()
         .item(&expand_item)
         .item(&command_item)
         .item(&mute_item)
@@ -214,6 +286,9 @@ fn setup_system_tray(app: &tauri::App) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app_handle, event| match event.id.as_ref() {
+            "toggle-visibility" => {
+                toggle_window_visibility(app_handle);
+            }
             "expand" => {
                 activate_interactive_window(app_handle);
                 let _ = app_handle.emit("getsuga://tray-action", "expand");
@@ -226,9 +301,18 @@ fn setup_system_tray(app: &tauri::App) -> tauri::Result<()> {
                 let _ = app_handle.emit("getsuga://tray-action", "mute");
             }
             "reset-pos" => {
+                if let Some(hit_state) = app_handle.try_state::<SharedHitState>() {
+                    if let Ok(mut guard) = hit_state.lock() {
+                        guard.is_hidden = false;
+                        guard.last_ignore = None;
+                    }
+                }
                 if let Some(window) = app_handle.get_webview_window("main") {
                     let _ = window.show();
                     position_window_top_center(&window);
+                    if let Some(hit_state) = app_handle.try_state::<SharedHitState>() {
+                        evaluate_and_apply_click_through(&window, hit_state.inner());
+                    }
                 }
                 let _ = app_handle.emit("getsuga://tray-action", "reset-pos");
             }
@@ -283,7 +367,9 @@ fn update_island_bounds(
     {
         if let Ok(mut guard) = state.lock() {
             guard.bounds = bounds;
-            guard.last_ignore = None;
+            if !guard.is_hidden {
+                guard.last_ignore = None;
+            }
         }
         evaluate_and_apply_click_through(&window, state.inner());
     }
@@ -296,13 +382,21 @@ fn set_force_interactive(
     state: State<'_, SharedHitState>,
     interactive: bool,
 ) -> Result<(), String> {
+    let mut hidden_now = false;
     if let Ok(mut guard) = state.lock() {
         guard.force_interactive = interactive;
-        if interactive {
-            guard.last_ignore = Some(false);
-        } else {
-            guard.last_ignore = None;
+        hidden_now = guard.is_hidden;
+        if !hidden_now {
+            if interactive {
+                guard.last_ignore = Some(false);
+            } else {
+                guard.last_ignore = None;
+            }
         }
+    }
+
+    if hidden_now {
+        return Ok(());
     }
 
     if interactive {
@@ -327,6 +421,46 @@ fn set_click_through(
     window
         .set_ignore_cursor_events(ignore)
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn start_island_drag(
+    window: WebviewWindow,
+    state: State<'_, SharedHitState>,
+) -> Result<(), String> {
+    if let Ok(mut guard) = state.lock() {
+        guard.last_ignore = Some(false);
+    }
+    let _ = window.set_ignore_cursor_events(false);
+    window.start_dragging().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn hide_island_window(
+    window: WebviewWindow,
+    state: State<'_, SharedHitState>,
+) -> Result<(), String> {
+    if let Ok(mut guard) = state.lock() {
+        guard.is_hidden = true;
+        guard.force_interactive = false;
+        guard.last_ignore = Some(true);
+    }
+    let _ = window.set_ignore_cursor_events(true);
+    window.hide().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn show_island_window(
+    window: WebviewWindow,
+    state: State<'_, SharedHitState>,
+) -> Result<(), String> {
+    if let Ok(mut guard) = state.lock() {
+        guard.is_hidden = false;
+        guard.last_ignore = None;
+    }
+    window.show().map_err(|e| e.to_string())?;
+    evaluate_and_apply_click_through(&window, state.inner());
+    Ok(())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -357,7 +491,9 @@ pub fn run() {
                     if let Some(hit_state) = window.try_state::<SharedHitState>() {
                         if let Ok(mut guard) = hit_state.lock() {
                             guard.force_interactive = false;
-                            guard.last_ignore = None;
+                            if !guard.is_hidden {
+                                guard.last_ignore = None;
+                            }
                         }
                     }
                     let _ = window.app_handle().emit("getsuga://window-blur", ());
@@ -369,6 +505,9 @@ pub fn run() {
             update_island_bounds,
             set_force_interactive,
             set_click_through,
+            start_island_drag,
+            hide_island_window,
+            show_island_window,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Getsuga Desk Tauri application");

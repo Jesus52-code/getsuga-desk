@@ -3,7 +3,11 @@ import { motion, useReducedMotion } from 'framer-motion';
 import { Bell, CheckSquare, Flame } from 'lucide-react';
 import type { IslandBounds, IslandTab } from '../../types/getsuga';
 import { formatDurationMMSS, useGetsugaStore } from '../../store/useGetsugaStore';
-import { setForceInteractive, updateIslandBounds } from '../../utils/tauriBridge';
+import {
+  setForceInteractive,
+  startWindowDrag,
+  updateIslandBounds,
+} from '../../utils/tauriBridge';
 import { FocusTab } from './FocusTab';
 import { HollowBankaiEmblem, ShinigamiEmblem } from './GetsugaIcons';
 import { IslandHeader } from './IslandHeader';
@@ -14,6 +18,7 @@ import { TasksTab } from './TasksTab';
 const HOVER_ENTER_DELAY_MS = 180;
 const HOVER_EXIT_DELAY_MS = 300;
 const HIT_BOX_PADDING_PX = 8;
+const DRAG_THRESHOLD_PX = 4;
 
 const ISLAND_SPRING = {
   type: 'spring' as const,
@@ -78,11 +83,11 @@ const TimerOrStatusReadout: React.FC = React.memo(() => {
 
   if (isFocusActive) {
     return (
-      <span className="flex min-w-0 items-center gap-1.5 truncate text-xs text-[#F8FAFC] tabular-nums">
-        <span className="font-mono font-semibold tracking-tight text-[#F8FAFC]">
+      <span className="flex min-w-0 items-center justify-center gap-1.5 truncate text-xs text-[#F8FAFC] tabular-nums">
+        <span className="shrink-0 font-mono font-semibold tracking-tight text-[#F8FAFC]">
           {formatDurationMMSS(remainingMs)}
         </span>
-        <span className="truncate text-[11px] text-[#94A3B8]">
+        <span className="min-w-0 truncate text-[11px] text-[#94A3B8]">
           {isFocusPaused ? 'Pausa' : focusPhase === 'focus' ? 'Bankai' : 'Descanso'}
         </span>
       </span>
@@ -91,27 +96,30 @@ const TimerOrStatusReadout: React.FC = React.memo(() => {
 
   if (shikaiSummary?.kind === 'reminder') {
     return (
-      <span className="flex min-w-0 items-center gap-1.5 truncate text-xs tabular-nums">
+      <span className="flex min-w-0 items-center justify-center gap-1.5 truncate text-xs tabular-nums">
         <span className="shrink-0 font-mono font-semibold text-[#F8FAFC]">
           {shikaiSummary.time}
         </span>
-        <span className="truncate text-[#94A3B8]">{shikaiSummary.title}</span>
+        <span className="min-w-0 truncate text-[#94A3B8]">{shikaiSummary.title}</span>
       </span>
     );
   }
 
   if (shikaiSummary?.kind === 'tasks') {
     return (
-      <span className="truncate text-xs font-medium text-[#F8FAFC] tabular-nums">
-        {shikaiSummary.completed}/{shikaiSummary.total}{' '}
+      <span className="flex min-w-0 items-center justify-center gap-1 truncate text-xs font-medium text-[#F8FAFC] tabular-nums">
+        <span>
+          {shikaiSummary.completed}/{shikaiSummary.total}
+        </span>
         <span className="font-normal text-[#94A3B8]">tareas</span>
       </span>
     );
   }
 
   return (
-    <span className="truncate text-xs font-medium text-[#94A3B8]">
-      Getsuga <span className="text-[#F8FAFC]">· Ctrl+Space</span>
+    <span className="flex min-w-0 items-center justify-center gap-1 truncate text-xs font-medium text-[#94A3B8]">
+      <span>Getsuga</span>
+      <span className="text-[#F8FAFC]">· Ctrl+Space</span>
     </span>
   );
 });
@@ -165,6 +173,9 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({
   const settleBoundsTimerRef = useRef<number | null>(null);
   const rafBoundsRef = useRef<number | null>(null);
   const hasActiveAlertRef = useRef<boolean>(hasActiveAlert);
+  const didDragRef = useRef<boolean>(false);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+  const suppressHoverUntilRef = useRef<number>(0);
 
   hasActiveAlertRef.current = hasActiveAlert;
 
@@ -182,6 +193,8 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({
   useEffect(() => {
     return () => {
       clearHoverTimers();
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
       if (settleBoundsTimerRef.current !== null) {
         window.clearTimeout(settleBoundsTimerRef.current);
       }
@@ -295,9 +308,15 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({
       window.clearTimeout(hoverExitTimerRef.current);
       hoverExitTimerRef.current = null;
     }
+    if (Date.now() < suppressHoverUntilRef.current) {
+      return;
+    }
     if (!useGetsugaStore.getState().island.isExpanded && hoverEnterTimerRef.current === null) {
       hoverEnterTimerRef.current = window.setTimeout(() => {
         hoverEnterTimerRef.current = null;
+        if (Date.now() < suppressHoverUntilRef.current) {
+          return;
+        }
         useGetsugaStore.getState().setExpanded(true);
       }, HOVER_ENTER_DELAY_MS);
     }
@@ -349,7 +368,55 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({
     [setPinned]
   );
 
+  const handleCollapsedPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (e.button !== 0) return;
+
+      dragCleanupRef.current?.();
+      didDragRef.current = false;
+
+      const startX = e.clientX;
+      const startY = e.clientY;
+
+      const cleanup = () => {
+        window.removeEventListener('pointermove', onPointerMove);
+        window.removeEventListener('pointerup', onPointerUp);
+        window.removeEventListener('pointercancel', onPointerUp);
+        if (dragCleanupRef.current === cleanup) {
+          dragCleanupRef.current = null;
+        }
+      };
+
+      const onPointerMove = (moveEvent: PointerEvent) => {
+        const dist = Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY);
+        if (dist >= DRAG_THRESHOLD_PX) {
+          cleanup();
+          clearHoverTimers();
+          didDragRef.current = true;
+          suppressHoverUntilRef.current = Date.now() + 450;
+          void startWindowDrag();
+        }
+      };
+
+      const onPointerUp = () => {
+        cleanup();
+      };
+
+      dragCleanupRef.current = cleanup;
+      window.addEventListener('pointermove', onPointerMove);
+      window.addEventListener('pointerup', onPointerUp);
+      window.addEventListener('pointercancel', onPointerUp);
+    },
+    [clearHoverTimers]
+  );
+
   const handleCollapsedActivate = useCallback(() => {
+    if (didDragRef.current) {
+      window.setTimeout(() => {
+        didDragRef.current = false;
+      }, 0);
+      return;
+    }
     clearHoverTimers();
     onPlaySound?.('click');
     setExpanded(true);
@@ -396,7 +463,9 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({
           <motion.button
             key="island-collapsed"
             type="button"
+            onPointerDown={handleCollapsedPointerDown}
             onClick={handleCollapsedActivate}
+            title="Arrastra para mover · Clic para expandir · Ctrl+Shift+Space para ocultar"
             aria-label="Expandir Getsuga Desk Dynamic Island"
             aria-expanded={false}
             initial={
@@ -410,7 +479,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({
                 : { opacity: 1, transform: 'translateY(0px) scale(1)' }
             }
             transition={transitionConfig}
-            className={`relative flex h-[36px] min-h-[36px] w-[224px] min-w-[220px] max-w-[260px] items-center gap-2.5 overflow-hidden rounded-full border bg-[#09090B]/[0.88] px-3.5 text-left text-[#F8FAFC] backdrop-blur-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D2FF]/75 ${
+            className={`relative flex h-[36px] min-h-[36px] w-[224px] min-w-[220px] max-w-[260px] cursor-grab select-none items-center justify-center gap-2 overflow-hidden rounded-full border bg-[#09090B]/[0.88] px-4 text-center text-[#F8FAFC] backdrop-blur-md active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D2FF]/75 ${
               isBankai
                 ? 'border-[#E11D48]/50 shadow-aura-bankai'
                 : 'border-white/[0.08] shadow-island hover:border-[#00D2FF]/35'
@@ -425,8 +494,8 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({
               )}
             </span>
 
-            {/* Elemento 2: Indicador principal aislado */}
-            <div className="min-w-0 flex-1">
+            {/* Elemento 2: Indicador principal aislado centrado */}
+            <div className="flex min-w-0 items-center justify-center truncate">
               <TimerOrStatusReadout />
             </div>
 
