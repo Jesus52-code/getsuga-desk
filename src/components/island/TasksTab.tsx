@@ -13,6 +13,7 @@ export const TasksTab: React.FC<TasksTabProps> = React.memo(({ onPlaySound }) =>
   const tasks = useGetsugaStore((s) => s.tasks);
   const deletedCount = useGetsugaStore((s) => s.deletedCompletedBuffer.length);
   const undoExpiresAtMs = useGetsugaStore((s) => s.undoExpiresAtMs);
+  const commandShortcut = useGetsugaStore((s) => s.shortcuts.commandPalette);
   const isBankaiRunning = useGetsugaStore(
     (s) => s.island.auraMode === 'bankai' && s.focus.isActive && !s.focus.isPaused
   );
@@ -135,7 +136,7 @@ export const TasksTab: React.FC<TasksTabProps> = React.memo(({ onPlaySound }) =>
           <p className="text-xs font-medium text-[#F8FAFC]">Sin tareas activas hoy</p>
           <p className="text-[11px] leading-relaxed text-[#94A3B8]">
             Pulsa <span className="font-semibold text-[#F8FAFC]">Enter</span> arriba o invoca{' '}
-            <span className="font-semibold text-[#F8FAFC]">Ctrl+Space</span> para registrar tu
+            <span className="font-semibold text-[#F8FAFC]">{commandShortcut}</span> para registrar tu
             primera misión.
           </p>
           <div className="mt-0.5 flex items-center gap-2">
@@ -162,7 +163,7 @@ export const TasksTab: React.FC<TasksTabProps> = React.memo(({ onPlaySound }) =>
               className="inline-flex min-h-[32px] min-w-[32px] items-center gap-1.5 rounded-lg border border-[#00D2FF]/40 bg-[#00D2FF]/10 px-2.5 py-1 text-xs font-medium text-[#F8FAFC] transition-colors hover:bg-[#00D2FF]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D2FF]/70"
             >
               <Sparkles className="h-3.5 w-3.5 text-[#00D2FF]" aria-hidden="true" />
-              <span>Ctrl+Space</span>
+              <span>{commandShortcut}</span>
             </button>
           </div>
         </div>

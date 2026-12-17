@@ -4,8 +4,10 @@ import type {
   GetsugaBackupData,
   Priority,
   Reminder,
+  ShortcutSettings,
   Task,
 } from '../types/getsuga';
+import { normalizeShortcutString } from './shortcuts';
 
 export interface DailySummaryInput {
   tasks: Task[];
@@ -335,6 +337,19 @@ export function parseBackupJson(raw: string): GetsugaBackupData | null {
       ? Math.floor(rawStats.completedTasksArchivedToday)
       : 0;
 
+  let parsedShortcuts: ShortcutSettings | undefined;
+  if (obj.shortcuts && typeof obj.shortcuts === 'object') {
+    const rawShortcuts = obj.shortcuts as Record<string, unknown>;
+    const cmd = normalizeShortcutString(rawShortcuts.commandPalette);
+    const vis = normalizeShortcutString(rawShortcuts.toggleVisibility);
+    if (cmd && vis && cmd.toLowerCase() !== vis.toLowerCase()) {
+      parsedShortcuts = {
+        commandPalette: cmd,
+        toggleVisibility: vis,
+      };
+    }
+  }
+
   return {
     version: 1,
     exportedAt:
@@ -351,5 +366,6 @@ export function parseBackupJson(raw: string): GetsugaBackupData | null {
       completedTasksArchivedToday,
     },
     isMuted: Boolean(obj.isMuted),
+    ...(parsedShortcuts ? { shortcuts: parsedShortcuts } : {}),
   };
 }

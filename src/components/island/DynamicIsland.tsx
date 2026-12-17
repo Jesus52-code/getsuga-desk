@@ -50,6 +50,7 @@ const TimerOrStatusReadout: React.FC = React.memo(() => {
   const remainingMs = useGetsugaStore((s) => s.focus.remainingMs);
   const tasks = useGetsugaStore((s) => s.tasks);
   const reminders = useGetsugaStore((s) => s.reminders);
+  const commandShortcut = useGetsugaStore((s) => s.shortcuts.commandPalette);
 
   const shikaiSummary = useMemo(() => {
     if (isFocusActive) return null;
@@ -119,7 +120,7 @@ const TimerOrStatusReadout: React.FC = React.memo(() => {
   return (
     <span className="flex min-w-0 items-center justify-center gap-1 truncate text-xs font-medium text-[#94A3B8]">
       <span>Getsuga</span>
-      <span className="text-[#F8FAFC]">· Ctrl+Space</span>
+      <span className="truncate text-[#F8FAFC]">· {commandShortcut}</span>
     </span>
   );
 });
@@ -149,6 +150,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({
   const isCommandOpen = useGetsugaStore((s) => s.island.isCommandOpen);
   const activeTab = useGetsugaStore((s) => s.island.activeTab);
   const auraMode = useGetsugaStore((s) => s.island.auraMode);
+  const visibilityShortcut = useGetsugaStore((s) => s.shortcuts.toggleVisibility);
   const isBankaiRunning = useGetsugaStore(
     (s) => s.island.auraMode === 'bankai' && s.focus.isActive && !s.focus.isPaused
   );
@@ -465,7 +467,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({
             type="button"
             onPointerDown={handleCollapsedPointerDown}
             onClick={handleCollapsedActivate}
-            title="Arrastra para mover · Clic para expandir · Ctrl+Shift+Space para ocultar"
+            title={`Arrastra para mover · Clic para expandir · ${visibilityShortcut} para ocultar`}
             aria-label="Expandir Getsuga Desk Dynamic Island"
             aria-expanded={false}
             initial={

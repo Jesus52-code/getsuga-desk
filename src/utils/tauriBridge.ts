@@ -180,7 +180,63 @@ export async function sendNativeNotification(
 }
 
 /**
- * Subscribes to the global `CommandOrControl+Space` shortcut event emitted by Rust.
+ * Dynamically updates both global shortcuts in Rust with atomic rollback on OS conflict,
+ * and updates the System Tray menu labels to match.
+ */
+export async function updateGlobalShortcuts(
+  commandShortcut: string,
+  visibilityShortcut: string
+): Promise<{ ok: boolean; error?: string }> {
+  const cmd = commandShortcut.trim();
+  const vis = visibilityShortcut.trim();
+
+  if (!cmd || !vis) {
+    return { ok: false, error: 'El atajo no puede estar vacío' };
+  }
+
+  if (cmd.toLowerCase() === vis.toLowerCase()) {
+    return { ok: false, error: 'Ambos atajos no pueden usar la misma combinación' };
+  }
+
+  if (!isTauriEnv()) {
+    return { ok: true };
+  }
+
+  try {
+    await invoke('update_global_shortcuts', {
+      commandShortcut: cmd,
+      visibilityShortcut: vis,
+    });
+    return { ok: true };
+  } catch (err) {
+    const message =
+      typeof err === 'string'
+        ? err
+        : err instanceof Error
+        ? err.message
+        : String(err);
+    return { ok: false, error: message };
+  }
+}
+
+/**
+ * Temporarily suspends/resumes OS global shortcuts while the user is recording
+ * a new key combination in the UI so pressing the current shortcut does not
+ * hijack focus or hide the window mid-recording.
+ */
+export async function setShortcutsSuspended(suspended: boolean): Promise<void> {
+  if (!isTauriEnv()) {
+    return;
+  }
+  try {
+    await invoke('set_shortcuts_suspended', { suspended });
+  } catch {
+    // Graceful no-op if window handle is transiently unavailable
+  }
+}
+
+/**
+ * Subscribes to the global Command Palette shortcut event emitted by Rust.
  */
 export async function onToggleCommandPalette(
   handler: () => void

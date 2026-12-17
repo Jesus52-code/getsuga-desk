@@ -1,3 +1,4 @@
+use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -57,6 +58,199 @@ impl Default for IslandHitState {
 }
 
 pub type SharedHitState = Arc<Mutex<IslandHitState>>;
+
+pub struct ActiveShortcuts {
+    pub command: Shortcut,
+    pub visibility: Shortcut,
+    pub command_menu: Option<MenuItem<tauri::Wry>>,
+    pub visibility_menu: Option<MenuItem<tauri::Wry>>,
+    pub suspended: bool,
+    pub registered: bool,
+}
+
+pub type SharedShortcutState = Arc<Mutex<ActiveShortcuts>>;
+
+fn parse_key_code(token: &str) -> Option<Code> {
+    let lower = token.trim().to_ascii_lowercase();
+    let letter = if lower.len() == 1 {
+        lower.chars().next()
+    } else if let Some(rest) = lower.strip_prefix("key") {
+        if rest.len() == 1 {
+            rest.chars().next()
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    if let Some(ch) = letter {
+        return match ch {
+            'a' => Some(Code::KeyA),
+            'b' => Some(Code::KeyB),
+            'c' => Some(Code::KeyC),
+            'd' => Some(Code::KeyD),
+            'e' => Some(Code::KeyE),
+            'f' => Some(Code::KeyF),
+            'g' => Some(Code::KeyG),
+            'h' => Some(Code::KeyH),
+            'i' => Some(Code::KeyI),
+            'j' => Some(Code::KeyJ),
+            'k' => Some(Code::KeyK),
+            'l' => Some(Code::KeyL),
+            'm' => Some(Code::KeyM),
+            'n' => Some(Code::KeyN),
+            'o' => Some(Code::KeyO),
+            'p' => Some(Code::KeyP),
+            'q' => Some(Code::KeyQ),
+            'r' => Some(Code::KeyR),
+            's' => Some(Code::KeyS),
+            't' => Some(Code::KeyT),
+            'u' => Some(Code::KeyU),
+            'v' => Some(Code::KeyV),
+            'w' => Some(Code::KeyW),
+            'x' => Some(Code::KeyX),
+            'y' => Some(Code::KeyY),
+            'z' => Some(Code::KeyZ),
+            _ => None,
+        };
+    }
+
+    let digit = if lower.len() == 1 {
+        lower.chars().next().filter(|c| c.is_ascii_digit())
+    } else if let Some(rest) = lower.strip_prefix("digit") {
+        if rest.len() == 1 {
+            rest.chars().next().filter(|c| c.is_ascii_digit())
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    if let Some(d) = digit {
+        return match d {
+            '0' => Some(Code::Digit0),
+            '1' => Some(Code::Digit1),
+            '2' => Some(Code::Digit2),
+            '3' => Some(Code::Digit3),
+            '4' => Some(Code::Digit4),
+            '5' => Some(Code::Digit5),
+            '6' => Some(Code::Digit6),
+            '7' => Some(Code::Digit7),
+            '8' => Some(Code::Digit8),
+            '9' => Some(Code::Digit9),
+            _ => None,
+        };
+    }
+
+    match lower.as_str() {
+        "f1" => Some(Code::F1),
+        "f2" => Some(Code::F2),
+        "f3" => Some(Code::F3),
+        "f4" => Some(Code::F4),
+        "f5" => Some(Code::F5),
+        "f6" => Some(Code::F6),
+        "f7" => Some(Code::F7),
+        "f8" => Some(Code::F8),
+        "f9" => Some(Code::F9),
+        "f10" => Some(Code::F10),
+        "f11" => Some(Code::F11),
+        "f12" => Some(Code::F12),
+        "numpad0" => Some(Code::Numpad0),
+        "numpad1" => Some(Code::Numpad1),
+        "numpad2" => Some(Code::Numpad2),
+        "numpad3" => Some(Code::Numpad3),
+        "numpad4" => Some(Code::Numpad4),
+        "numpad5" => Some(Code::Numpad5),
+        "numpad6" => Some(Code::Numpad6),
+        "numpad7" => Some(Code::Numpad7),
+        "numpad8" => Some(Code::Numpad8),
+        "numpad9" => Some(Code::Numpad9),
+        "space" => Some(Code::Space),
+        "tab" => Some(Code::Tab),
+        "enter" | "return" => Some(Code::Enter),
+        "backspace" => Some(Code::Backspace),
+        "backquote" | "`" => Some(Code::Backquote),
+        "minus" | "-" => Some(Code::Minus),
+        "equal" | "=" => Some(Code::Equal),
+        "bracketleft" | "[" => Some(Code::BracketLeft),
+        "bracketright" | "]" => Some(Code::BracketRight),
+        "backslash" | "\\" => Some(Code::Backslash),
+        "semicolon" | ";" => Some(Code::Semicolon),
+        "quote" | "'" => Some(Code::Quote),
+        "comma" | "," => Some(Code::Comma),
+        "period" | "." => Some(Code::Period),
+        "slash" | "/" => Some(Code::Slash),
+        "arrowup" | "up" => Some(Code::ArrowUp),
+        "arrowdown" | "down" => Some(Code::ArrowDown),
+        "arrowleft" | "left" => Some(Code::ArrowLeft),
+        "arrowright" | "right" => Some(Code::ArrowRight),
+        "home" => Some(Code::Home),
+        "end" => Some(Code::End),
+        "pageup" => Some(Code::PageUp),
+        "pagedown" => Some(Code::PageDown),
+        "insert" => Some(Code::Insert),
+        "delete" => Some(Code::Delete),
+        _ => None,
+    }
+}
+
+fn parse_shortcut_str(s: &str) -> Result<Shortcut, String> {
+    let trimmed = s.trim();
+    if trimmed.is_empty() {
+        return Err("El atajo no puede estar vacío".to_string());
+    }
+
+    let parts: Vec<&str> = trimmed.split('+').map(|p| p.trim()).collect();
+    if !parts.iter().any(|p| p.is_empty()) {
+        let mut mods = Modifiers::empty();
+        let mut parsed_code: Option<Code> = None;
+        let mut all_recognized = true;
+
+        for part in &parts {
+            let lower = part.to_ascii_lowercase();
+            match lower.as_str() {
+                "ctrl" | "control" => mods |= Modifiers::CONTROL,
+                "cmdorctrl" | "commandorcontrol" => {
+                    #[cfg(target_os = "macos")]
+                    {
+                        mods |= Modifiers::SUPER;
+                    }
+                    #[cfg(not(target_os = "macos"))]
+                    {
+                        mods |= Modifiers::CONTROL;
+                    }
+                }
+                "alt" | "option" | "opt" => mods |= Modifiers::ALT,
+                "shift" => mods |= Modifiers::SHIFT,
+                "cmd" | "command" | "super" | "meta" | "win" => mods |= Modifiers::SUPER,
+                _ => {
+                    if parsed_code.is_some() {
+                        all_recognized = false;
+                        break;
+                    }
+                    if let Some(code) = parse_key_code(part) {
+                        parsed_code = Some(code);
+                    } else {
+                        all_recognized = false;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if all_recognized {
+            if let Some(code) = parsed_code {
+                let mod_opt = if mods.is_empty() { None } else { Some(mods) };
+                return Ok(Shortcut::new(mod_opt, code));
+            }
+        }
+    }
+
+    Shortcut::from_str(trimmed)
+        .map_err(|e| format!("Formato de atajo no válido '{trimmed}': {e}"))
+}
 
 /// Positions the `main` frameless transparent window horizontally centered at `y = 0`
 /// on the primary monitor (with multi-DPI physical coordinate accuracy).
@@ -203,47 +397,63 @@ fn toggle_window_visibility(app_handle: &AppHandle) {
     }
 }
 
-fn setup_global_shortcut(app: &tauri::App) -> tauri::Result<()> {
-    #[cfg(target_os = "macos")]
-    let modifier = Modifiers::SUPER;
-    #[cfg(not(target_os = "macos"))]
-    let modifier = Modifiers::CONTROL;
+fn setup_global_shortcut(app: &tauri::App, shortcut_state: SharedShortcutState) -> tauri::Result<()> {
+    let (toggle_shortcut, visibility_shortcut) = match shortcut_state.lock() {
+        Ok(guard) => (guard.command, guard.visibility),
+        Err(_) => return Ok(()),
+    };
 
-    let toggle_shortcut = Shortcut::new(Some(modifier), Code::Space);
-    let visibility_shortcut = Shortcut::new(Some(modifier | Modifiers::SHIFT), Code::Space);
-
+    let handler_state = shortcut_state.clone();
     app.handle().plugin(
         tauri_plugin_global_shortcut::Builder::new()
             .with_handler(move |app_handle, shortcut, event| {
                 if event.state != ShortcutState::Pressed {
                     return;
                 }
-                if shortcut == &toggle_shortcut {
+                let (command, visibility, suspended) = match handler_state.lock() {
+                    Ok(guard) => (guard.command, guard.visibility, guard.suspended),
+                    Err(_) => return,
+                };
+                if suspended {
+                    return;
+                }
+                if shortcut == &command {
                     activate_interactive_window(app_handle);
                     let _ = app_handle.emit("getsuga://toggle-command", ());
-                } else if shortcut == &visibility_shortcut {
+                } else if shortcut == &visibility {
                     toggle_window_visibility(app_handle);
                 }
             })
             .build(),
     )?;
 
+    let mut any_registered = false;
     if let Err(err) = app.global_shortcut().register(toggle_shortcut) {
         eprintln!(
-            "[getsuga-desk] Warning: failed to register CommandOrControl+Space global shortcut: {err}"
+            "[getsuga-desk] Warning: failed to register initial command global shortcut: {err}"
         );
+    } else {
+        any_registered = true;
     }
 
     if let Err(err) = app.global_shortcut().register(visibility_shortcut) {
         eprintln!(
-            "[getsuga-desk] Warning: failed to register CommandOrControl+Shift+Space global shortcut: {err}"
+            "[getsuga-desk] Warning: failed to register initial visibility global shortcut: {err}"
         );
+    } else {
+        any_registered = true;
+    }
+
+    if any_registered {
+        if let Ok(mut guard) = shortcut_state.lock() {
+            guard.registered = true;
+        }
     }
 
     Ok(())
 }
 
-fn setup_system_tray(app: &tauri::App) -> tauri::Result<()> {
+fn setup_system_tray(app: &tauri::App, shortcut_state: &SharedShortcutState) -> tauri::Result<()> {
     let toggle_visibility_item = MenuItem::with_id(
         app,
         "toggle-visibility",
@@ -259,6 +469,11 @@ fn setup_system_tray(app: &tauri::App) -> tauri::Result<()> {
         true,
         None::<&str>,
     )?;
+
+    if let Ok(mut guard) = shortcut_state.lock() {
+        guard.command_menu = Some(command_item.clone());
+        guard.visibility_menu = Some(toggle_visibility_item.clone());
+    }
     let mute_item = MenuItem::with_id(
         app,
         "mute",
@@ -463,16 +678,139 @@ fn show_island_window(
     Ok(())
 }
 
+#[tauri::command]
+fn update_global_shortcuts(
+    app: AppHandle,
+    state: State<'_, SharedShortcutState>,
+    command_shortcut: String,
+    visibility_shortcut: String,
+) -> Result<(), String> {
+    let cmd_trimmed = command_shortcut.trim();
+    let vis_trimmed = visibility_shortcut.trim();
+
+    let new_cmd = parse_shortcut_str(cmd_trimmed)?;
+    let new_vis = parse_shortcut_str(vis_trimmed)?;
+
+    if new_cmd == new_vis {
+        return Err("Ambos atajos no pueden usar la misma combinación".to_string());
+    }
+
+    let (old_cmd, old_vis, cmd_menu, vis_menu) = {
+        let guard = state
+            .lock()
+            .map_err(|_| "Error interno al acceder al estado de atajos".to_string())?;
+        (
+            guard.command,
+            guard.visibility,
+            guard.command_menu.clone(),
+            guard.visibility_menu.clone(),
+        )
+    };
+
+    let gs = app.global_shortcut();
+    let _ = gs.unregister(old_cmd);
+    let _ = gs.unregister(old_vis);
+
+    if gs.register(new_cmd).is_err() {
+        let _ = gs.register(old_cmd);
+        let _ = gs.register(old_vis);
+        if let Ok(mut guard) = state.lock() {
+            guard.registered = true;
+        }
+        return Err(format!(
+            "El atajo '{}' está ocupado por otra aplicación",
+            cmd_trimmed
+        ));
+    }
+
+    if gs.register(new_vis).is_err() {
+        let _ = gs.unregister(new_cmd);
+        let _ = gs.register(old_cmd);
+        let _ = gs.register(old_vis);
+        if let Ok(mut guard) = state.lock() {
+            guard.registered = true;
+        }
+        return Err(format!(
+            "El atajo '{}' está ocupado por otra aplicación",
+            vis_trimmed
+        ));
+    }
+
+    if let Ok(mut guard) = state.lock() {
+        guard.command = new_cmd;
+        guard.visibility = new_vis;
+        guard.registered = true;
+    }
+
+    if let Some(cmd_item) = cmd_menu {
+        let _ = cmd_item.set_text(format!("Command Palette ({cmd_trimmed})"));
+    }
+    if let Some(vis_item) = vis_menu {
+        let _ = vis_item.set_text(format!("Mostrar / Ocultar Burbuja ({vis_trimmed})"));
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+fn set_shortcuts_suspended(
+    app: AppHandle,
+    state: State<'_, SharedShortcutState>,
+    suspended: bool,
+) -> Result<(), String> {
+    let (cmd, vis, was_registered) = {
+        let mut guard = state
+            .lock()
+            .map_err(|_| "Error interno al acceder al estado de atajos".to_string())?;
+        let prev_reg = guard.registered;
+        guard.suspended = suspended;
+        if suspended {
+            guard.registered = false;
+        } else {
+            guard.registered = true;
+        }
+        (guard.command, guard.visibility, prev_reg)
+    };
+
+    let gs = app.global_shortcut();
+    if suspended {
+        if was_registered {
+            let _ = gs.unregister(cmd);
+            let _ = gs.unregister(vis);
+        }
+    } else if !was_registered {
+        let _ = gs.register(cmd);
+        let _ = gs.register(vis);
+    }
+
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let shared_hit_state: SharedHitState = Arc::new(Mutex::new(IslandHitState::default()));
 
+    #[cfg(target_os = "macos")]
+    let default_modifier = Modifiers::SUPER;
+    #[cfg(not(target_os = "macos"))]
+    let default_modifier = Modifiers::CONTROL;
+
+    let shared_shortcut_state: SharedShortcutState = Arc::new(Mutex::new(ActiveShortcuts {
+        command: Shortcut::new(Some(default_modifier), Code::Space),
+        visibility: Shortcut::new(Some(default_modifier | Modifiers::SHIFT), Code::Space),
+        command_menu: None,
+        visibility_menu: None,
+        suspended: false,
+        registered: false,
+    }));
+
     tauri::Builder::default()
         .manage(shared_hit_state.clone())
+        .manage(shared_shortcut_state.clone())
         .plugin(tauri_plugin_notification::init())
         .setup(move |app| {
-            setup_global_shortcut(app)?;
-            setup_system_tray(app)?;
+            setup_global_shortcut(app, shared_shortcut_state.clone())?;
+            setup_system_tray(app, &shared_shortcut_state)?;
 
             if let Some(main_window) = app.get_webview_window("main") {
                 position_window_top_center(&main_window);
@@ -508,6 +846,8 @@ pub fn run() {
             start_island_drag,
             hide_island_window,
             show_island_window,
+            update_global_shortcuts,
+            set_shortcuts_suspended,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Getsuga Desk Tauri application");

@@ -4,12 +4,14 @@ import { CommandPalette } from './components/command/CommandPalette';
 import { ReminderAlertBanner } from './components/command/ReminderAlertBanner';
 import { useGetsugaStore } from './store/useGetsugaStore';
 import { audioEngine } from './utils/audio';
+import { matchesShortcutEvent } from './utils/shortcuts';
 import {
   onToggleCommandPalette,
   onTrayAction,
   onWindowBlur,
   sendNativeNotification,
   showIslandWindow,
+  updateGlobalShortcuts,
 } from './utils/tauriBridge';
 
 function isEditableElement(target: EventTarget | null): boolean {
@@ -87,17 +89,45 @@ export const App: React.FC = () => {
     return () => window.clearInterval(intervalId);
   }, []);
 
-  // Atajos globales en ventana enfocada / modo navegador (Ctrl+Space, Escape, 1/2/3)
+  // Sincronización inicial de atajos globales persistidos hacia Rust tras rehidratación
+  useEffect(() => {
+    const syncPersistedShortcuts = () => {
+      const { commandPalette, toggleVisibility } = useGetsugaStore.getState().shortcuts;
+      void updateGlobalShortcuts(commandPalette, toggleVisibility);
+    };
+
+    if (useGetsugaStore.persist.hasHydrated()) {
+      syncPersistedShortcuts();
+    }
+
+    const unsubHydration = useGetsugaStore.persist.onFinishHydration(() => {
+      syncPersistedShortcuts();
+    });
+
+    return () => {
+      unsubHydration();
+    };
+  }, []);
+
+  // Atajos globales en ventana enfocada / modo navegador (Command Palette dinámico, Escape, 1/2/3)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.code === 'Space') {
+      if (
+        (e.target instanceof Element && e.target.closest('[data-shortcut-recorder="true"]')) ||
+        document.querySelector('[data-shortcut-recorder="true"]') !== null
+      ) {
+        return;
+      }
+
+      const state = useGetsugaStore.getState();
+
+      if (matchesShortcutEvent(e, state.shortcuts.commandPalette)) {
         e.preventDefault();
-        useGetsugaStore.getState().toggleCommandPalette();
+        state.toggleCommandPalette();
         return;
       }
 
       if (e.key === 'Escape') {
-        const state = useGetsugaStore.getState();
         if (state.island.isCommandOpen) {
           e.preventDefault();
           state.setCommandOpen(false);
@@ -114,7 +144,6 @@ export const App: React.FC = () => {
       }
 
       if (!e.ctrlKey && !e.metaKey && !e.altKey && !isEditableElement(e.target)) {
-        const state = useGetsugaStore.getState();
         if (state.island.isExpanded && !state.island.isCommandOpen) {
           if (e.key === '1') {
             state.setActiveTab('focus');

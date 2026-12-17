@@ -16,6 +16,7 @@ function getOffsetTimeHHMM(offsetMinutes: number): string {
 
 export const RemindersTab: React.FC<RemindersTabProps> = React.memo(({ onPlaySound }) => {
   const reminders = useGetsugaStore((s) => s.reminders);
+  const commandShortcut = useGetsugaStore((s) => s.shortcuts.commandPalette);
   const addReminder = useGetsugaStore((s) => s.addReminder);
   const toggleReminder = useGetsugaStore((s) => s.toggleReminder);
   const snoozeReminder = useGetsugaStore((s) => s.snoozeReminder);
@@ -123,7 +124,7 @@ export const RemindersTab: React.FC<RemindersTabProps> = React.memo(({ onPlaySou
               className="inline-flex min-h-[32px] min-w-[32px] items-center gap-1.5 rounded-lg border border-[#00D2FF]/40 bg-[#00D2FF]/10 px-2.5 py-1 text-xs font-medium text-[#F8FAFC] transition-colors hover:bg-[#00D2FF]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D2FF]/70"
             >
               <Sparkles className="h-3.5 w-3.5 text-[#00D2FF]" aria-hidden="true" />
-              <span>Ctrl+Space</span>
+              <span>{commandShortcut}</span>
             </button>
           </div>
         </div>

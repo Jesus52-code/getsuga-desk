@@ -64,6 +64,11 @@ export type ParsedCommand =
   | { kind: 'reminder'; title: string; time: string; label: string }
   | { kind: 'task'; title: string; priority: Priority; label: string };
 
+export interface ShortcutSettings {
+  commandPalette: string;
+  toggleVisibility: string;
+}
+
 export interface GetsugaBackupData {
   version: 1;
   exportedAt: string;
@@ -71,4 +76,5 @@ export interface GetsugaBackupData {
   reminders: Reminder[];
   stats: DailyStats;
   isMuted: boolean;
+  shortcuts?: ShortcutSettings;
 }

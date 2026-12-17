@@ -10,13 +10,20 @@ import type {
   IslandTab,
   Priority,
   Reminder,
+  ShortcutSettings,
   Task,
 } from '../types/getsuga';
+import { normalizeShortcutString } from '../utils/shortcuts';
 
 const STORAGE_KEY = 'getsuga-desk-v1';
 const UNDO_WINDOW_MS = 5_000;
 const DEFAULT_FOCUS_MINUTES = 25;
 const DEFAULT_BREAK_MINUTES = 5;
+
+export const DEFAULT_SHORTCUTS: ShortcutSettings = {
+  commandPalette: 'Ctrl+Space',
+  toggleVisibility: 'Ctrl+Shift+Space',
+};
 
 export interface SyncTickResult {
   focusCompleted: FocusPhase | null;
@@ -36,6 +43,7 @@ export interface GetsugaStore {
   focus: FocusSession;
   stats: DailyStats;
   island: IslandState;
+  shortcuts: ShortcutSettings;
 
   setExpanded: (expanded: boolean) => void;
   setPinned: (pinned: boolean) => void;
@@ -44,6 +52,8 @@ export interface GetsugaStore {
   toggleCommandPalette: () => void;
   setActiveTab: (tab: IslandTab) => void;
   toggleMute: () => void;
+  setShortcuts: (shortcuts: ShortcutSettings) => void;
+  resetShortcuts: () => void;
 
   startFocus: (focusMinutes: number, breakMinutes?: number) => void;
   pauseFocus: () => void;
@@ -78,6 +88,7 @@ interface PersistedGetsugaSlice {
   focus: FocusSession;
   stats: DailyStats;
   island: Pick<IslandState, 'activeTab' | 'isMuted' | 'auraMode'>;
+  shortcuts: ShortcutSettings;
 }
 
 export function getLocalDateString(date: Date = new Date()): string {
@@ -361,6 +372,26 @@ function sanitizeStats(raw: unknown, fallbackDate: string): DailyStats {
   };
 }
 
+function sanitizeShortcuts(raw: unknown): ShortcutSettings {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_SHORTCUTS };
+  }
+  const candidate = raw as Record<string, unknown>;
+  const commandPalette =
+    normalizeShortcutString(candidate.commandPalette) ?? DEFAULT_SHORTCUTS.commandPalette;
+  const toggleVisibility =
+    normalizeShortcutString(candidate.toggleVisibility) ?? DEFAULT_SHORTCUTS.toggleVisibility;
+
+  if (commandPalette.toLowerCase() === toggleVisibility.toLowerCase()) {
+    return { ...DEFAULT_SHORTCUTS };
+  }
+
+  return {
+    commandPalette,
+    toggleVisibility,
+  };
+}
+
 export function computeReiatsuPercent(
   tasks: Task[],
   archivedToday: number,
@@ -403,6 +434,7 @@ export const useGetsugaStore = create<GetsugaStore>()(
       focus: createInitialFocus(),
       stats: createInitialStats(),
       island: createInitialIsland(),
+      shortcuts: { ...DEFAULT_SHORTCUTS },
 
       setExpanded: (expanded) => {
         const { island } = get();
@@ -506,6 +538,29 @@ export const useGetsugaStore = create<GetsugaStore>()(
             isMuted: !island.isMuted,
           },
         });
+      },
+
+      setShortcuts: (nextShortcuts) => {
+        const sanitized = sanitizeShortcuts(nextShortcuts);
+        const { shortcuts } = get();
+        if (
+          shortcuts.commandPalette === sanitized.commandPalette &&
+          shortcuts.toggleVisibility === sanitized.toggleVisibility
+        ) {
+          return;
+        }
+        set({ shortcuts: sanitized });
+      },
+
+      resetShortcuts: () => {
+        const { shortcuts } = get();
+        if (
+          shortcuts.commandPalette === DEFAULT_SHORTCUTS.commandPalette &&
+          shortcuts.toggleVisibility === DEFAULT_SHORTCUTS.toggleVisibility
+        ) {
+          return;
+        }
+        set({ shortcuts: { ...DEFAULT_SHORTCUTS } });
       },
 
       startFocus: (focusMinutes, breakMinutes) => {
@@ -1143,6 +1198,7 @@ export const useGetsugaStore = create<GetsugaStore>()(
           reminders: state.reminders,
           stats: state.stats,
           isMuted: state.island.isMuted,
+          shortcuts: { ...state.shortcuts },
         };
       },
 
@@ -1165,12 +1221,18 @@ export const useGetsugaStore = create<GetsugaStore>()(
         );
 
         const state = get();
+        const nextShortcuts =
+          candidate.shortcuts && typeof candidate.shortcuts === 'object'
+            ? sanitizeShortcuts(candidate.shortcuts)
+            : state.shortcuts;
+
         set({
           tasks: rolled.tasks,
           reminders: rolled.reminders,
           stats: rolled.stats,
           deletedCompletedBuffer: [],
           undoExpiresAtMs: null,
+          shortcuts: nextShortcuts,
           island: {
             ...state.island,
             isMuted: Boolean(candidate.isMuted),
@@ -1193,6 +1255,7 @@ export const useGetsugaStore = create<GetsugaStore>()(
           isMuted: state.island.isMuted,
           auraMode: state.island.auraMode,
         },
+        shortcuts: state.shortcuts,
       }),
       merge: (persistedState: unknown, currentState: GetsugaStore): GetsugaStore => {
         if (!persistedState || typeof persistedState !== 'object') {
@@ -1327,6 +1390,7 @@ export const useGetsugaStore = create<GetsugaStore>()(
           stats: rolled.stats,
           focus: nextFocus,
           island: nextIsland,
+          shortcuts: sanitizeShortcuts(raw.shortcuts),
           deletedCompletedBuffer: [],
           undoExpiresAtMs: null,
         };

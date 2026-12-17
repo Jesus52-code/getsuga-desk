@@ -42,6 +42,7 @@ troko/
 │       ├── parser.ts                 # Parser NLP determinista offline en español
 │       ├── audio.ts                  # Sintetizador Web Audio API procedural
 │       ├── voice.ts                  # Contrato VoiceProvider + WebSpeechProvider (es-ES)
+│       ├── shortcuts.ts              # Captura y validación interactiva de atajos globales
 │       ├── exportData.ts             # Exportación/Importación JSON y resumen Markdown
 │       └── tauriBridge.ts            # Puente seguro Tauri v2 <-> Frontend
 └── src-tauri/                        # Core Rust (ventana, click-through, tray, shortcuts)
@@ -101,10 +102,12 @@ troko/
 
 ## 4. Atajos de Teclado y Gestos de la Isla
 
+Los **2 atajos globales** principales son **100% personalizables en vivo** desde el icono de teclado (**Atajos de Teclado**) en la cabecera expandida, con validación instantánea de conflictos del sistema operativo (*rollback* automático si una combinación ya está ocupada por otra app) y opción **Restaurar por defecto**:
+
 | Atajo / Interacción | Contexto | Acción |
 | :--- | :--- | :--- |
-| **`Ctrl + Space`** (`Cmd + Space` en macOS) | Global (cualquier app) o local | Muestra la ventana (si estaba oculta), abre/cierra la **Command Palette**, expande la isla y enfoca el input inmediatamente. |
-| **`Ctrl + Shift + Space`** (`Cmd + Shift + Space` en macOS) / **Botón Ocultar** | Global (cualquier app) o cabecera expandida | **Oculta o restaura** por completo la burbuja flotante (`0%` interferencia de clics mientras está oculta; las alertas críticas la restauran automáticamente). |
+| **`Ctrl + Space`** *(personalizable)* | Global (cualquier app) o local | Muestra la ventana (si estaba oculta), abre/cierra la **Command Palette**, expande la isla y enfoca el input inmediatamente. |
+| **`Ctrl + Shift + Space`** *(personalizable)* / **Botón Ocultar** | Global (cualquier app) o cabecera expandida | **Oculta o restaura** por completo la burbuja flotante (`0%` interferencia de clics mientras está oculta; las alertas críticas la restauran automáticamente). |
 | **Arrastrar burbuja / cabecera** (`>= 4px`) | Píldora colapsada o barra izquierda de cabecera expandida | **Mueve libremente** Getsuga Desk a cualquier punto del escritorio o monitores mediante arrastre nativo del SO. |
 | **`Esc`** | Isla expandida / Command Palette | Cierra la Command Palette o desancla (*unpin*) y colapsa suavemente la isla. |
 | **`1`** | Isla expandida (fuera de inputs) | Cambia a la pestaña **Enfoque (Modo Bankai)**. |
