@@ -1,0 +1,57 @@
+name: Build Windows (.exe & .msi)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Build Getsuga Desk (windows-latest)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 'lts/*'
+          cache: 'npm'
+
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install frontend & Tauri CLI dependencies
+        run: npm install
+
+      - name: Build Tauri Windows release (.exe & .msi)
+        env:
+          CI: true
+        run: npm run tauri build
+
+      - name: Upload portable executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: getsuga-desk-portable-exe
+          path: src-tauri/target/release/*.exe
+          if-no-files-found: error
+
+      - name: Upload Windows installers (NSIS .exe & WiX .msi)
+        uses: actions/upload-artifact@v4
+        with:
+          name: getsuga-desk-installer-exe
+          path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/msi/*.msi
+          if-no-files-found: error

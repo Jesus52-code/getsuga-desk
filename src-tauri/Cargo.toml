@@ -1,0 +1,28 @@
+[package]
+name = "getsuga-desk"
+version = "1.0.0"
+description = "Getsuga Desk — Dynamic Island ultraligera de productividad (Time Focus Bankai, Tareas Diarias y Recordatorios)"
+authors = ["Getsuga Desk"]
+edition = "2021"
+rust-version = "1.77.2"
+
+[lib]
+name = "getsuga_desk_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["macos-private-api", "tray-icon"] }
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-notification = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
